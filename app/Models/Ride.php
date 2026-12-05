@@ -26,6 +26,9 @@ class Ride extends Model
         'platform_fee_cents',
         'payment_method',
         'payment_status',
+        'asaas_payment_id',
+        'pix_copy_paste',
+        'pix_qr_code_base64',
         'status',
         'cancelled_by',
         'cancellation_reason',
@@ -33,6 +36,7 @@ class Ride extends Model
         'accepted_at',
         'started_at',
         'completed_at',
+        'paid_at',
     ];
 
     protected $casts = [
@@ -47,6 +51,7 @@ class Ride extends Model
         'accepted_at' => 'datetime',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'paid_at' => 'datetime',
     ];
 
     public function passenger()

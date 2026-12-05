@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\PassengerController;
 use App\Http\Controllers\Api\V1\DriverController;
+use App\Http\Controllers\Api\V1\PaymentController;
 
 Route::prefix('v1')->group(function () {
     // 1. Autenticação e Consulta Pública
@@ -18,6 +19,12 @@ Route::prefix('v1')->group(function () {
     Route::post('/rides/{id}/rate', [PassengerController::class, 'rateRide']);
     Route::get('/rides/{id}/messages', [PassengerController::class, 'getRideMessages']);
     Route::post('/rides/{id}/messages', [PassengerController::class, 'sendRideMessage']);
+
+    // Pagamentos PIX (Asaas Sandbox / Produção)
+    Route::post('/rides/{id}/pay-pix', [PaymentController::class, 'payPix']);
+    Route::get('/rides/{id}/payment-status', [PaymentController::class, 'paymentStatus']);
+    Route::post('/rides/{id}/simulate-pix-paid', [PaymentController::class, 'simulatePixPaid']);
+    Route::post('/webhooks/asaas', [PaymentController::class, 'webhookAsaas']);
 
     // Módulo do Motorista (Simulação / Produção)
     Route::prefix('driver')->group(function () {
