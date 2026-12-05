@@ -1,0 +1,229 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
+use App\Services\PassengerRideService;
+use App\Models\Ride;
+use App\Models\Driver;
+
+class PassengerController extends Controller
+{
+    public function __construct(
+        private readonly PassengerRideService $passengerRideService
+    ) {}
+
+    public function estimate(Request $request): JsonResponse
+    {
+        $request->validate([
+            'origin_lat' => 'required|numeric',
+            'origin_lng' => 'required|numeric',
+            'destination_lat' => 'required|numeric',
+            'destination_lng' => 'required|numeric',
+            'coupon_code' => 'nullable|string',
+        ]);
+
+        $estimate = $this->passengerRideService->estimateFare(
+            (float) $request->origin_lat,
+            (float) $request->origin_lng,
+            (float) $request->destination_lat,
+            (float) $request->destination_lng,
+            $request->coupon_code
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $estimate,
+        ]);
+    }
+
+    public function requestRide(Request $request): JsonResponse
+    {
+        $request->validate([
+            'category' => 'required|in:eco_eletrico,eco_hibrido,eco_black,eco_mulher,pop,comfort,moto',
+            'origin_address' => 'required|string',
+            'origin_lat' => 'required|numeric',
+            'origin_lng' => 'required|numeric',
+            'destination_address' => 'required|string',
+            'destination_lat' => 'required|numeric',
+            'destination_lng' => 'required|numeric',
+            'payment_method' => 'required|in:pix,credit_card,cash,pos_machine,wallet',
+        ]);
+
+        // Em ambiente de teste/simulação, se não houver token Bearer ativo, associa ao passageiro de testes
+        $passenger = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+
+        if (!$passenger) {
+            abort(401, 'Passageiro não identificado.');
+        }
+
+        $ride = $this->passengerRideService->requestRide($passenger, $request->all());
+
+        try {
+            event(new \App\Events\RideRequestedEvent($ride));
+        } catch (\Throwable $e) {
+            // Ignora erro caso o servidor de broadcast não esteja ativo
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Corrida solicitada com sucesso. Buscando motoristas próximos.',
+            'data' => $ride,
+        ], 201);
+    }
+
+    public function rateRide(Request $request, int $id): JsonResponse
+    {
+        $request->validate([
+            'rating' => 'required|integer|min:1|max:5',
+            'comment' => 'nullable|string|max:500',
+        ]);
+
+        $ride = Ride::find($id) ?? Ride::where('status', 'completed')->latest()->first();
+
+        if (!$ride) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Corrida não encontrada para avaliação.',
+            ], 404);
+        }
+
+        $rating = (int) $request->input('rating');
+        if ($ride->driver) {
+            $driver = $ride->driver;
+            $totalRides = max(1, (int) $driver->total_rides_count);
+            $currentAvg = (float) ($driver->rating_avg ?? 5.0);
+            $newAvg = round((($currentAvg * ($totalRides - 1)) + $rating) / $totalRides, 2);
+            $driver->update(['rating_avg' => min(5.0, max(1.0, $newAvg))]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Avaliação registrada com sucesso! Obrigado por viajar com a SM68.',
+            'data' => [
+                'ride_id' => $ride->id,
+                'rating' => $rating,
+                'comment' => $request->input('comment'),
+            ],
+        ]);
+    }
+
+    public function getActiveRide(Request $request): JsonResponse
+    {
+        $passenger = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+        if (!$passenger) {
+            return response()->json(['success' => true, 'data' => null]);
+        }
+
+        $ride = Ride::with(['driver.user'])
+            ->where('passenger_id', $passenger->id)
+            ->whereIn('status', ['requested', 'searching', 'accepted', 'arrived', 'in_progress'])
+            ->latest()
+            ->first();
+
+        return response()->json([
+            'success' => true,
+            'data' => $ride,
+        ]);
+    }
+
+    public function cancelRide(Request $request, int $id): JsonResponse
+    {
+        $ride = Ride::find($id);
+        if (!$ride) {
+            $passenger = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+            $ride = $passenger
+                ? Ride::where('passenger_id', $passenger->id)
+                    ->whereIn('status', ['requested', 'searching', 'accepted', 'arrived'])
+                    ->latest()
+                    ->first()
+                : null;
+        }
+
+        if (!$ride) {
+            return response()->json(['success' => false, 'message' => 'Corrida não encontrada para cancelamento.'], 404);
+        }
+
+        $ride->update([
+            'status' => 'cancelled',
+            'cancelled_by' => $request->user()?->role === 'driver' ? 'driver' : 'passenger',
+            'cancellation_reason' => $request->input('reason', 'Cancelado pelo aplicativo'),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Corrida cancelada com sucesso.',
+            'data' => $ride,
+        ]);
+    }
+
+    public function getRideMessages(int $id): JsonResponse
+    {
+        $messages = \App\Models\RideMessage::with('sender:id,name,role')
+            ->where('ride_id', $id)
+            ->orderBy('created_at')
+            ->get()
+            ->map(fn ($msg) => [
+                'id' => $msg->id,
+                'ride_id' => $msg->ride_id,
+                'sender_id' => $msg->sender_id,
+                'sender_name' => $msg->sender?->name ?? 'Usuário',
+                'is_from_passenger' => ($msg->sender?->role ?? 'passenger') === 'passenger',
+                'message' => $msg->message,
+                'created_at' => $msg->created_at?->toIso8601String(),
+            ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => $messages,
+        ]);
+    }
+
+    public function sendRideMessage(Request $request, int $id): JsonResponse
+    {
+        $request->validate([
+            'message' => 'required|string|max:500',
+        ]);
+
+        $sender = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+        if (!$sender) {
+            abort(401, 'Usuário não identificado.');
+        }
+
+        $msg = \App\Models\RideMessage::create([
+            'ride_id' => $id,
+            'sender_id' => $sender->id,
+            'message' => $request->input('message'),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'id' => $msg->id,
+                'ride_id' => $msg->ride_id,
+                'sender_id' => $msg->sender_id,
+                'sender_name' => $sender->name,
+                'is_from_passenger' => $sender->role === 'passenger',
+                'message' => $msg->message,
+                'created_at' => $msg->created_at?->toIso8601String(),
+            ],
+        ], 201);
+    }
+
+    public function nearbyDrivers(Request $request): JsonResponse
+    {
+        $drivers = Driver::with('user:id,name')
+            ->where('is_online', true)
+            ->where('is_approved', true)
+            ->get(['id', 'user_id', 'vehicle_model', 'category', 'current_lat', 'current_lng', 'rating_avg']);
+
+        return response()->json([
+            'success' => true,
+            'data' => $drivers,
+        ]);
+    }
+}

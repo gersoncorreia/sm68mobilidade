@@ -1,0 +1,87 @@
+services:
+  sm68_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    container_name: sm68_app
+    restart: unless-stopped
+    working_dir: /var/www
+    env_file:
+      - .env
+    volumes:
+      - sm68_storage:/var/www/storage
+    depends_on:
+      sm68_postgres:
+        condition: service_healthy
+    networks:
+      - sm68_net
+
+  sm68_nginx:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: nginx
+    container_name: sm68_nginx
+    restart: unless-stopped
+    ports:
+      # Exposto apenas em porta alta (padrão 8085) para não conflitar com portas 80/443 de outros projetos na VPS
+      - "${SM68_HTTP_PORT:-8085}:80"
+    volumes:
+      - sm68_storage:/var/www/storage:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - sm68_app
+    networks:
+      - sm68_net
+
+  sm68_postgres:
+    image: postgres:16-alpine
+    container_name: sm68_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-sm68mobilidade}
+      POSTGRES_USER: ${DB_USERNAME:-sm68_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sm68_change_me}
+      TZ: America/Rio_Branco
+    # IMPORTANTE: Porta 5432 NÃO exposta no host para coexistência segura com outros bancos PostgreSQL na VPS
+    volumes:
+      - sm68_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-sm68_user} -d ${DB_DATABASE:-sm68mobilidade}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sm68_net
+
+  sm68_queue:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    container_name: sm68_queue
+    restart: unless-stopped
+    working_dir: /var/www
+    env_file:
+      - .env
+    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+    volumes:
+      - sm68_storage:/var/www/storage
+    depends_on:
+      sm68_postgres:
+        condition: service_healthy
+      sm68_app:
+        condition: service_started
+    networks:
+      - sm68_net
+
+networks:
+  sm68_net:
+    driver: bridge
+
+volumes:
+  sm68_pgdata:
+    driver: local
+  sm68_storage:
+    driver: local

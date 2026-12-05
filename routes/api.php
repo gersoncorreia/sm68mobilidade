@@ -1,0 +1,47 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\PassengerController;
+use App\Http\Controllers\Api\V1\DriverController;
+
+Route::prefix('v1')->group(function () {
+    // 1. Autenticação e Consulta Pública
+    Route::post('/auth/login', [AuthController::class, 'login'])->name('login');
+    Route::post('/auth/register-passenger', [AuthController::class, 'registerPassenger']);
+    Route::post('/auth/register-driver', [AuthController::class, 'registerDriver']);
+    Route::post('/passenger/rides/estimate', [PassengerController::class, 'estimate']);
+    Route::post('/rides/estimate', [PassengerController::class, 'estimate']);
+    Route::post('/rides/request', [PassengerController::class, 'requestRide']);
+    Route::get('/rides/active', [PassengerController::class, 'getActiveRide']);
+    Route::post('/rides/{id}/cancel', [PassengerController::class, 'cancelRide']);
+    Route::post('/rides/{id}/rate', [PassengerController::class, 'rateRide']);
+    Route::get('/rides/{id}/messages', [PassengerController::class, 'getRideMessages']);
+    Route::post('/rides/{id}/messages', [PassengerController::class, 'sendRideMessage']);
+
+    // Módulo do Motorista (Simulação / Produção)
+    Route::prefix('driver')->group(function () {
+        Route::get('/profile', [DriverController::class, 'profile']);
+        Route::post('/toggle-online', [DriverController::class, 'toggleOnline']);
+        Route::post('/location', [DriverController::class, 'updateLocation']);
+        Route::get('/rides/nearby', [DriverController::class, 'nearbyRides']);
+        Route::post('/rides/{id}/accept', [DriverController::class, 'acceptRide']);
+        Route::post('/rides/{id}/arrived', [DriverController::class, 'notifyArrival']);
+        Route::post('/rides/{id}/start', [DriverController::class, 'startRide']);
+        Route::post('/rides/{id}/finish', [DriverController::class, 'finishRide']);
+    });
+
+    // 2. Rotas Protegidas via Bearer Token (Sanctum)
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::post('/auth/logout', [AuthController::class, 'logout']);
+        Route::get('/drivers/nearby', [PassengerController::class, 'nearbyDrivers']);
+
+        Route::prefix('passenger')->group(function () {
+            Route::post('/rides/request', [PassengerController::class, 'requestRide']);
+            Route::get('/rides/active', [PassengerController::class, 'getActiveRide']);
+            Route::get('/drivers/nearby', [PassengerController::class, 'nearbyDrivers']);
+        });
+    });
+});
+
