@@ -120,8 +120,10 @@ class DriverController extends Controller
         $isFemaleDriver = ($driver->gender ?? 'male') === 'female';
 
         // Regra 68 Elas: corridas 'eco_mulher' só são exibidas para motoristas mulheres
+        // Antifraude: impede que o motorista veja corridas solicitadas pela própria conta
         $query = Ride::with('passenger:id,name,phone')
-            ->whereIn('status', ['requested', 'searching']);
+            ->whereIn('status', ['requested', 'searching'])
+            ->where('passenger_id', '!=', $driver->user_id);
 
         if (!$isFemaleDriver) {
             $query->where('category', '!=', 'eco_mulher');
@@ -159,7 +161,8 @@ class DriverController extends Controller
         // Se o app enviar um ID local que não existe no backend, busca a corrida pendente compatível mais recente
         $targetRide = Ride::find($id);
         if (!$targetRide || !in_array($targetRide->status, ['requested', 'searching'])) {
-            $fallbackQuery = Ride::whereIn('status', ['requested', 'searching']);
+            $fallbackQuery = Ride::whereIn('status', ['requested', 'searching'])
+                ->where('passenger_id', '!=', $driver->user_id);
             if (!$isFemaleDriver) {
                 $fallbackQuery->where('category', '!=', 'eco_mulher');
             }
@@ -171,6 +174,14 @@ class DriverController extends Controller
                 'success' => false,
                 'message' => 'Nenhuma corrida pendente encontrada para aceite.',
             ], 404);
+        }
+
+        // Trava antifraude: impede aceite da própria corrida
+        if ((int) $targetRide->passenger_id === (int) $driver->user_id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Você não pode aceitar uma corrida solicitada pela sua própria conta.',
+            ], 403);
         }
 
         // Trava de segurança 68 Elas: impede aceite de corrida eco_mulher por motorista não feminino

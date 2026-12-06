@@ -6,8 +6,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Hash;
 use App\Services\AuthService;
 
 class AuthController extends Controller
@@ -52,6 +54,66 @@ class AuthController extends Controller
             'phone' => $request->filled('phone') ? trim((string) $request->input('phone')) : null,
         ]);
 
+        $email = $request->input('email');
+        $existingUser = $email !== ''
+            ? User::whereRaw('LOWER(email) = ?', [$email])->first()
+            : null;
+
+        if ($existingUser) {
+            $request->validate([
+                'password' => 'required|string|min:6',
+            ], [
+                'password.required' => 'Informe uma senha.',
+                'password.min' => 'A senha deve ter no mínimo 6 caracteres.',
+            ]);
+
+            $isDriverOrAdmin = in_array($existingUser->role, ['driver', 'admin'], true) || $existingUser->driver !== null;
+
+            if (Hash::check((string) $request->input('password'), $existingUser->password)) {
+                if ($existingUser->status === 'suspended') {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Esta conta encontra-se suspensa pela administração.',
+                    ], 422);
+                }
+
+                if ($isDriverOrAdmin) {
+                    if ($request->filled('fcm_token')) {
+                        $existingUser->fcm_token = (string) $request->input('fcm_token');
+                        $existingUser->save();
+                    }
+
+                    $token = $existingUser->createToken('mobile_passenger_token')->plainTextToken;
+
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Conta SM68 identificada! Bem-vindo ao App Passageiro.',
+                        'data' => [
+                            'user' => $this->authService->formatUser($existingUser),
+                            'token' => $token,
+                        ],
+                    ], 200);
+                }
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Este e-mail já está cadastrado. Toque em "Já tenho conta" para entrar.',
+                ], 422);
+            }
+
+            if ($isDriverOrAdmin) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Você já possui uma conta SM68 (como motorista). Toque em "Já tenho conta" e entre com seu e-mail e senha.',
+                ], 422);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Este e-mail já está cadastrado. Toque em "Já tenho conta" para entrar.',
+            ], 422);
+        }
+
         $request->validate([
             'name' => 'required|string|min:3|max:120',
             'email' => 'required|email|unique:users,email',
@@ -90,6 +152,76 @@ class AuthController extends Controller
             'vehicle_model' => trim((string) $request->input('vehicle_model', '')),
             'vehicle_plate' => strtoupper(trim((string) $request->input('vehicle_plate', ''))),
         ]);
+
+        $email = $request->input('email');
+        $existingUser = $email !== ''
+            ? User::whereRaw('LOWER(email) = ?', [$email])->first()
+            : null;
+
+        if ($existingUser) {
+            if ($existingUser->driver !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Este e-mail já está cadastrado como motorista. Toque em "Já tenho conta" para entrar.',
+                ], 422);
+            }
+
+            $request->validate([
+                'password' => 'required|string|min:6',
+                'cnh_number' => ($requireDocs ? 'required' : 'nullable') . '|string|unique:drivers,cnh_number',
+                'vehicle_model' => 'required|string|max:80',
+                'vehicle_plate' => 'required|string|max:15|unique:drivers,vehicle_plate',
+                'vehicle_color' => 'nullable|string|max:30',
+                'vehicle_year' => 'nullable|integer',
+                'gender' => 'nullable|in:male,female',
+                'propulsion_type' => 'nullable|in:electric,hybrid,combustion',
+                'category' => 'nullable|in:eco_eletrico,eco_hibrido,eco_black,eco_mulher,pop,comfort,moto',
+            ], [
+                'password.required' => 'Informe uma senha.',
+                'password.min' => 'A senha deve ter no mínimo 6 caracteres.',
+                'cnh_number.required' => 'Informe o número da CNH.',
+                'cnh_number.unique' => 'Esta CNH já está cadastrada.',
+                'vehicle_model.required' => 'Informe o modelo do veículo.',
+                'vehicle_model.max' => 'O modelo do veículo pode ter no máximo 80 caracteres.',
+                'vehicle_plate.required' => 'Informe a placa do veículo.',
+                'vehicle_plate.max' => 'A placa do veículo pode ter no máximo 15 caracteres.',
+                'vehicle_plate.unique' => 'Esta placa já está cadastrada.',
+                'vehicle_year.integer' => 'Informe um ano válido para o veículo.',
+                'gender.in' => 'Gênero inválido.',
+                'propulsion_type.in' => 'Tipo de propulsão inválido.',
+                'category.in' => 'Categoria de veículo inválida.',
+            ]);
+
+            if (!Hash::check((string) $request->input('password'), $existingUser->password)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Este e-mail já pertence a uma conta SM68. Informe a mesma senha da sua conta de passageiro para ativar o perfil de motorista.',
+                ], 422);
+            }
+
+            if ($existingUser->status === 'suspended') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Esta conta encontra-se suspensa pela administração.',
+                ], 422);
+            }
+
+            $cnhPath = $request->hasFile('cnh_photo')
+                ? $request->file('cnh_photo')->store('documents/cnh', 'public')
+                : null;
+
+            $crlvPath = $request->hasFile('crlv_photo')
+                ? $request->file('crlv_photo')->store('documents/crlv', 'public')
+                : null;
+
+            $result = $this->authService->attachDriverProfile($existingUser, $request->all(), $cnhPath, $crlvPath);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Perfil de motorista ativado na sua conta SM68!',
+                'data' => $result,
+            ], 201);
+        }
 
         $request->validate([
             'name' => 'required|string|min:3|max:120',

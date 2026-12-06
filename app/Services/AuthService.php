@@ -75,6 +75,16 @@ class AuthService
             'fcm_token' => $data['fcm_token'] ?? null,
         ]);
 
+        return $this->attachDriverProfile($user, $data, $cnhPhotoPath, $crlvPhotoPath);
+    }
+
+    public function attachDriverProfile(User $user, array $data, ?string $cnhPhotoPath = null, ?string $crlvPhotoPath = null): array
+    {
+        if (!empty($data['fcm_token'])) {
+            $user->fcm_token = $data['fcm_token'];
+            $user->save();
+        }
+
         $gender = $data['gender'] ?? 'male';
         $propulsion = $data['propulsion_type'] ?? 'electric';
         $defaultCategory = match (true) {
@@ -85,7 +95,7 @@ class AuthService
 
         $requireDocs = AppSetting::getBool('require_driver_docs_approval', false);
 
-        $driver = Driver::create([
+        Driver::create([
             'user_id' => $user->id,
             'gender' => $gender,
             'propulsion_type' => $propulsion,
@@ -102,6 +112,8 @@ class AuthService
             'is_online' => !$requireDocs,
         ]);
 
+        $user->unsetRelation('driver');
+
         $token = $user->createToken('mobile_driver_token')->plainTextToken;
 
         return [
@@ -112,7 +124,7 @@ class AuthService
 
     public function formatUser(User $user): array
     {
-        $driver = $user->role === 'driver' ? $user->driver : null;
+        $driver = $user->driver;
 
         return [
             'id' => $user->id,
@@ -121,6 +133,7 @@ class AuthService
             'phone' => $user->phone,
             'role' => $user->role,
             'avatar_url' => $user->avatar_url,
+            'has_driver_profile' => $driver !== null,
             'driver_profile' => $driver ? [
                 'id' => $driver->id,
                 'gender' => $driver->gender ?? 'male',

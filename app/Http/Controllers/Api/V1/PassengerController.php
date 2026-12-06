@@ -209,7 +209,7 @@ class PassengerController extends Controller
 
         $ride->update([
             'status' => 'cancelled',
-            'cancelled_by' => $authUser?->role === 'driver' ? 'driver' : 'passenger',
+            'cancelled_by' => ($authUser && (int) $authUser->id === (int) $ride->passenger_id) ? 'passenger' : 'driver',
             'cancellation_reason' => $request->input('reason', 'Cancelado pelo aplicativo'),
         ]);
 
@@ -223,6 +223,7 @@ class PassengerController extends Controller
     public function getRideMessages(Request $request, int $id): JsonResponse
     {
         $this->resolveAuthenticatedUser($request);
+        $ride = Ride::find($id);
 
         $messages = \App\Models\RideMessage::with('sender:id,name,role')
             ->where('ride_id', $id)
@@ -233,7 +234,9 @@ class PassengerController extends Controller
                 'ride_id' => $msg->ride_id,
                 'sender_id' => $msg->sender_id,
                 'sender_name' => $msg->sender?->name ?? 'Usuário',
-                'is_from_passenger' => ($msg->sender?->role ?? 'passenger') === 'passenger',
+                'is_from_passenger' => $ride
+                    ? ((int) $msg->sender_id === (int) $ride->passenger_id)
+                    : (($msg->sender?->role ?? 'passenger') === 'passenger'),
                 'message' => $msg->message,
                 'created_at' => $msg->created_at?->toIso8601String(),
             ]);
@@ -255,6 +258,8 @@ class PassengerController extends Controller
             abort(401, 'Usuário não identificado.');
         }
 
+        $ride = Ride::find($id);
+
         $msg = \App\Models\RideMessage::create([
             'ride_id' => $id,
             'sender_id' => $sender->id,
@@ -268,7 +273,9 @@ class PassengerController extends Controller
                 'ride_id' => $msg->ride_id,
                 'sender_id' => $msg->sender_id,
                 'sender_name' => $sender->name,
-                'is_from_passenger' => $sender->role === 'passenger',
+                'is_from_passenger' => $ride
+                    ? ((int) $sender->id === (int) $ride->passenger_id)
+                    : ($sender->role === 'passenger'),
                 'message' => $msg->message,
                 'created_at' => $msg->created_at?->toIso8601String(),
             ],
