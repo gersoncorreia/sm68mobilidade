@@ -50,6 +50,10 @@ Route::middleware('admin.auth')->group(function () {
 
         // Financeiro
         Route::get('/financial', [AdminDashboardController::class, 'getFinancial']);
+
+        // Configurações do Aplicativo
+        Route::get('/settings', [AdminDashboardController::class, 'getSettings']);
+        Route::post('/settings/toggle-driver-docs', [AdminDashboardController::class, 'toggleDriverDocs']);
     });
 });
 

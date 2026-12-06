@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use App\Services\AuthService;
@@ -79,10 +80,13 @@ class AuthController extends Controller
 
     public function registerDriver(Request $request): JsonResponse
     {
+        $requireDocs = AppSetting::getBool('require_driver_docs_approval', false);
+
         $request->merge([
             'name' => trim((string) $request->input('name', '')),
             'email' => strtolower(trim((string) $request->input('email', ''))),
             'phone' => $request->filled('phone') ? trim((string) $request->input('phone')) : null,
+            'cnh_number' => $request->filled('cnh_number') ? trim((string) $request->input('cnh_number')) : null,
             'vehicle_model' => trim((string) $request->input('vehicle_model', '')),
             'vehicle_plate' => strtoupper(trim((string) $request->input('vehicle_plate', ''))),
         ]);
@@ -92,7 +96,7 @@ class AuthController extends Controller
             'email' => 'required|email|unique:users,email',
             'phone' => 'nullable|string|unique:users,phone',
             'password' => 'required|string|min:6',
-            'cnh_number' => 'nullable|string|unique:drivers,cnh_number',
+            'cnh_number' => ($requireDocs ? 'required' : 'nullable') . '|string|unique:drivers,cnh_number',
             'vehicle_model' => 'required|string|max:80',
             'vehicle_plate' => 'required|string|max:15|unique:drivers,vehicle_plate',
             'vehicle_color' => 'nullable|string|max:30',
@@ -110,6 +114,7 @@ class AuthController extends Controller
             'phone.unique' => 'Este telefone/WhatsApp já está cadastrado.',
             'password.required' => 'Informe uma senha.',
             'password.min' => 'A senha deve ter no mínimo 6 caracteres.',
+            'cnh_number.required' => 'Informe o número da CNH.',
             'cnh_number.unique' => 'Esta CNH já está cadastrada.',
             'vehicle_model.required' => 'Informe o modelo do veículo.',
             'vehicle_model.max' => 'O modelo do veículo pode ter no máximo 80 caracteres.',
@@ -132,11 +137,25 @@ class AuthController extends Controller
 
         $result = $this->authService->registerDriver($request->all(), $cnhPath, $crlvPath);
 
+        $message = $requireDocs
+            ? 'Motorista cadastrado! Aguarde a aprovação dos documentos pela administração.'
+            : 'Motorista cadastrado e aprovado automaticamente!';
+
         return response()->json([
             'success' => true,
-            'message' => 'Motorista cadastrado com sucesso. Documentação enviada para análise.',
+            'message' => $message,
             'data' => $result,
         ], 201);
+    }
+
+    public function registrationConfig(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'require_driver_docs_approval' => AppSetting::getBool('require_driver_docs_approval', false),
+            ],
+        ]);
     }
 
     public function me(Request $request): JsonResponse

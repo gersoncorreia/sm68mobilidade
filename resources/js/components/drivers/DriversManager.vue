@@ -1,5 +1,66 @@
 <template>
   <div class="space-y-6">
+    <!-- Configuração de Documentação e Aprovação de Motoristas -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-lg">
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h3 class="text-sm font-bold text-white tracking-tight">Política de Cadastro de Motoristas</h3>
+          <span
+            :class="[
+              'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border',
+              requireDriverDocsApproval
+                ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+            ]"
+          >
+            <span :class="['w-1.5 h-1.5 rounded-full', requireDriverDocsApproval ? 'bg-amber-400' : 'bg-emerald-400']"></span>
+            {{ requireDriverDocsApproval ? 'Exige Documentos e Aprovação Manual' : 'Aprovação Automática (Modo Testes)' }}
+          </span>
+        </div>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          {{
+            requireDriverDocsApproval
+              ? 'Novos motoristas cadastrados pelo app precisam informar CNH/documentos e aguardar aprovação manual neste painel.'
+              : 'Novos motoristas cadastrados pelo app são aprovados automaticamente e já entram online para receber corridas sem envio de CNH.'
+          }}
+        </p>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <button
+          type="button"
+          :disabled="togglingDriverDocs"
+          @click="$emit('toggle-driver-docs')"
+          :class="[
+            'inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-50',
+            requireDriverDocsApproval
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+              : 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25'
+          ]"
+        >
+          <span
+            :class="[
+              'relative inline-flex h-5 w-9 items-center rounded-full transition-colors',
+              requireDriverDocsApproval ? 'bg-amber-500' : 'bg-emerald-500'
+            ]"
+          >
+            <span
+              :class="[
+                'inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform',
+                requireDriverDocsApproval ? 'translate-x-4.5' : 'translate-x-1'
+              ]"
+            ></span>
+          </span>
+          <span>
+            {{
+              togglingDriverDocs
+                ? 'Atualizando...'
+                : (requireDriverDocsApproval ? 'Mudar para Aprovação Automática' : 'Exigir Documentos e Aprovação Manual')
+            }}
+          </span>
+        </button>
+      </div>
+    </div>
+
     <div class="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
       <div class="flex items-center gap-3 w-full sm:w-auto">
         <input 
@@ -120,9 +181,11 @@ import { ref } from 'vue';
 
 defineProps({
   drivers: { type: Array, default: () => [] },
+  requireDriverDocsApproval: { type: Boolean, default: false },
+  togglingDriverDocs: { type: Boolean, default: false },
 });
 
-defineEmits(['approve', 'toggle-block', 'filter']);
+defineEmits(['approve', 'toggle-block', 'filter', 'toggle-driver-docs']);
 
 const search = ref('');
 const status = ref('');

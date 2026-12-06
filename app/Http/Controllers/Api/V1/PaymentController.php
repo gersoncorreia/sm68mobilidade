@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AsaasPaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class PaymentController extends Controller
 {
@@ -32,7 +33,7 @@ class PaymentController extends Controller
         }
 
         $passenger = $ride->passenger
-            ?? $request->user()
+            ?? $this->resolveAuthenticatedUser($request)
             ?? User::where('role', 'passenger')->first();
 
         $paymentData = $this->asaasPaymentService->createPixPaymentForRide($ride, $passenger);
@@ -176,5 +177,23 @@ class PaymentController extends Controller
             'success' => true,
             'message' => 'Webhook recebido.',
         ]);
+    }
+
+    private function resolveAuthenticatedUser(Request $request): ?User
+    {
+        $user = $request->user('sanctum');
+        if ($user instanceof User) {
+            return $user;
+        }
+
+        $bearerToken = $request->bearerToken();
+        if ($bearerToken) {
+            $tokenable = PersonalAccessToken::findToken($bearerToken)?->tokenable;
+            if ($tokenable instanceof User) {
+                return $tokenable;
+            }
+        }
+
+        return null;
     }
 }

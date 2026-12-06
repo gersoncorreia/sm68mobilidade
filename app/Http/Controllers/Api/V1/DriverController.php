@@ -10,6 +10,8 @@ use Illuminate\Http\JsonResponse;
 use App\Services\DriverRideService;
 use App\Models\Ride;
 use App\Models\Driver;
+use App\Models\User;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class DriverController extends Controller
 {
@@ -21,6 +23,44 @@ class DriverController extends Controller
     {
         $driver = $this->getDriverOrAbort($request);
         $user = $driver->user;
+
+        $dayLabels = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+        $startDate = now()->subDays(6)->startOfDay();
+
+        $completedRides = Ride::where('driver_id', $driver->id)
+            ->where('status', 'completed')
+            ->where(function ($q) use ($startDate) {
+                $q->where('completed_at', '>=', $startDate)
+                    ->orWhere(function ($q2) use ($startDate) {
+                        $q2->whereNull('completed_at')
+                            ->where('updated_at', '>=', $startDate);
+                    });
+            })
+            ->get(['driver_earnings_cents', 'completed_at', 'updated_at']);
+
+        $earningsByDate = [];
+        foreach ($completedRides as $completedRide) {
+            $dateKey = ($completedRide->completed_at ?? $completedRide->updated_at)?->format('Y-m-d');
+            if ($dateKey) {
+                $earningsByDate[$dateKey] = ($earningsByDate[$dateKey] ?? 0) + (int) ($completedRide->driver_earnings_cents ?? 0);
+            }
+        }
+
+        $weeklyEarnings = [];
+        $weeklyTotalCents = 0;
+        for ($i = 6; $i >= 0; $i--) {
+            $date = now()->subDays($i);
+            $dateKey = $date->format('Y-m-d');
+            $dayCents = $earningsByDate[$dateKey] ?? 0;
+            $weeklyTotalCents += $dayCents;
+            $weeklyEarnings[] = [
+                'day' => $dayLabels[$date->dayOfWeek],
+                'amount' => round($dayCents / 100, 2),
+            ];
+        }
+
+        $weeklyTotal = round($weeklyTotalCents / 100, 2);
+        $weeklyDailyAvg = round($weeklyTotal / 7, 2);
 
         return response()->json([
             'success' => true,
@@ -37,6 +77,10 @@ class DriverController extends Controller
                 'wallet_balance' => (float) ($driver->wallet_balance_cents / 100),
                 'credit_limit' => 500.00,
                 'is_online' => (bool) $driver->is_online,
+                'is_approved' => (bool) $driver->is_approved,
+                'weekly_earnings' => $weeklyEarnings,
+                'weekly_total' => $weeklyTotal,
+                'weekly_daily_avg' => $weeklyDailyAvg,
             ]
         ]);
     }
@@ -84,6 +128,22 @@ class DriverController extends Controller
         }
 
         $rides = $query->latest()->take(10)->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $rides,
+        ]);
+    }
+
+    public function activeRides(Request $request): JsonResponse
+    {
+        $driver = $this->getDriverOrAbort($request);
+
+        $rides = Ride::with('passenger:id,name,phone')
+            ->where('driver_id', $driver->id)
+            ->whereIn('status', ['accepted', 'arrived', 'in_progress'])
+            ->latest()
+            ->get();
 
         return response()->json([
             'success' => true,
@@ -204,10 +264,38 @@ class DriverController extends Controller
 
     private function getDriverOrAbort(Request $request): Driver
     {
-        $driver = $request->user()?->driver ?? Driver::first();
+        $user = $this->resolveAuthenticatedUser($request);
+
+        if ($user) {
+            $driver = $user->driver;
+            if (!$driver) {
+                abort(403, 'Perfil de motorista não encontrado para este usuário.');
+            }
+            return $driver;
+        }
+
+        $driver = Driver::first();
         if (!$driver) {
             abort(403, 'Nenhum motorista cadastrado no sistema.');
         }
         return $driver;
+    }
+
+    private function resolveAuthenticatedUser(Request $request): ?User
+    {
+        $user = $request->user('sanctum');
+        if ($user instanceof User) {
+            return $user;
+        }
+
+        $bearerToken = $request->bearerToken();
+        if ($bearerToken) {
+            $tokenable = PersonalAccessToken::findToken($bearerToken)?->tokenable;
+            if ($tokenable instanceof User) {
+                return $tokenable;
+            }
+        }
+
+        return null;
     }
 }

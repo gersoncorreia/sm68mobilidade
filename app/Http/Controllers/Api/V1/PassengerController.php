@@ -10,6 +10,8 @@ use Illuminate\Http\JsonResponse;
 use App\Services\PassengerRideService;
 use App\Models\Ride;
 use App\Models\Driver;
+use App\Models\User;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class PassengerController extends Controller
 {
@@ -86,8 +88,8 @@ class PassengerController extends Controller
             'payment_method.in' => 'Forma de pagamento inválida.',
         ]);
 
-        // Em ambiente de teste/simulação, se não houver token Bearer ativo, associa ao passageiro de testes
-        $passenger = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+        // Resolve o usuário autenticado via Sanctum Bearer Token; só faz fallback se não houver token válido
+        $passenger = $this->resolveAuthenticatedUser($request) ?? User::where('role', 'passenger')->first();
 
         if (!$passenger) {
             abort(401, 'Passageiro não identificado.');
@@ -115,7 +117,12 @@ class PassengerController extends Controller
             'comment' => 'nullable|string|max:500',
         ]);
 
-        $ride = Ride::find($id) ?? Ride::where('status', 'completed')->latest()->first();
+        $authUser = $this->resolveAuthenticatedUser($request);
+        $ride = Ride::find($id)
+            ?? ($authUser
+                ? Ride::where('passenger_id', $authUser->id)->where('status', 'completed')->latest()->first()
+                : null)
+            ?? Ride::where('status', 'completed')->latest()->first();
 
         if (!$ride) {
             return response()->json([
@@ -146,7 +153,7 @@ class PassengerController extends Controller
 
     public function getActiveRide(Request $request): JsonResponse
     {
-        $passenger = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+        $passenger = $this->resolveAuthenticatedUser($request) ?? User::where('role', 'passenger')->first();
         if (!$passenger) {
             return response()->json(['success' => true, 'data' => null]);
         }
@@ -163,11 +170,31 @@ class PassengerController extends Controller
         ]);
     }
 
+    public function showRide(Request $request, int $id): JsonResponse
+    {
+        $this->resolveAuthenticatedUser($request);
+
+        $ride = Ride::with(['driver.user', 'passenger'])->find($id);
+
+        if (!$ride) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Corrida não encontrada.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $ride,
+        ]);
+    }
+
     public function cancelRide(Request $request, int $id): JsonResponse
     {
+        $authUser = $this->resolveAuthenticatedUser($request);
         $ride = Ride::find($id);
         if (!$ride) {
-            $passenger = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+            $passenger = $authUser ?? User::where('role', 'passenger')->first();
             $ride = $passenger
                 ? Ride::where('passenger_id', $passenger->id)
                     ->whereIn('status', ['requested', 'searching', 'accepted', 'arrived'])
@@ -182,7 +209,7 @@ class PassengerController extends Controller
 
         $ride->update([
             'status' => 'cancelled',
-            'cancelled_by' => $request->user()?->role === 'driver' ? 'driver' : 'passenger',
+            'cancelled_by' => $authUser?->role === 'driver' ? 'driver' : 'passenger',
             'cancellation_reason' => $request->input('reason', 'Cancelado pelo aplicativo'),
         ]);
 
@@ -193,8 +220,10 @@ class PassengerController extends Controller
         ]);
     }
 
-    public function getRideMessages(int $id): JsonResponse
+    public function getRideMessages(Request $request, int $id): JsonResponse
     {
+        $this->resolveAuthenticatedUser($request);
+
         $messages = \App\Models\RideMessage::with('sender:id,name,role')
             ->where('ride_id', $id)
             ->orderBy('created_at')
@@ -221,7 +250,7 @@ class PassengerController extends Controller
             'message' => 'required|string|max:500',
         ]);
 
-        $sender = $request->user() ?? \App\Models\User::where('role', 'passenger')->first();
+        $sender = $this->resolveAuthenticatedUser($request) ?? User::where('role', 'passenger')->first();
         if (!$sender) {
             abort(401, 'Usuário não identificado.');
         }
@@ -257,5 +286,23 @@ class PassengerController extends Controller
             'success' => true,
             'data' => $drivers,
         ]);
+    }
+
+    private function resolveAuthenticatedUser(Request $request): ?User
+    {
+        $user = $request->user('sanctum');
+        if ($user instanceof User) {
+            return $user;
+        }
+
+        $bearerToken = $request->bearerToken();
+        if ($bearerToken) {
+            $tokenable = PersonalAccessToken::findToken($bearerToken)?->tokenable;
+            if ($tokenable instanceof User) {
+                return $tokenable;
+            }
+        }
+
+        return null;
     }
 }

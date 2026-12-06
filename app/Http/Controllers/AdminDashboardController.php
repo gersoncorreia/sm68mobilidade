@@ -13,6 +13,7 @@ use App\Services\RideService;
 use App\Services\FinanceAndPricingService;
 use App\Models\PricingRule;
 use App\Models\Coupon;
+use App\Models\AppSetting;
 
 class AdminDashboardController extends Controller
 {
@@ -129,5 +130,30 @@ class AdminDashboardController extends Controller
     {
         $data = $this->financeService->getFinancialOverview();
         return response()->json(['success' => true, ...$data]);
+    }
+
+    public function getSettings(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'require_driver_docs_approval' => AppSetting::getBool('require_driver_docs_approval', false),
+        ]);
+    }
+
+    public function toggleDriverDocs(): JsonResponse
+    {
+        $current = AppSetting::getBool('require_driver_docs_approval', false);
+        $newValue = !$current;
+        AppSetting::setValue('require_driver_docs_approval', $newValue ? 'true' : 'false');
+
+        $message = $newValue
+            ? 'Exigência de documentos e aprovação manual ATIVADA para novos motoristas.'
+            : 'Aprovação automática (Modo Testes) ATIVADA para novos motoristas.';
+
+        return response()->json([
+            'success' => true,
+            'require_driver_docs_approval' => $newValue,
+            'message' => $message,
+        ]);
     }
 }

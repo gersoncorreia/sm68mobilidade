@@ -22,9 +22,12 @@
         <DriversManager 
           v-else-if="activeTab === 'drivers'" 
           :drivers="driversList" 
+          :require-driver-docs-approval="requireDriverDocsApproval"
+          :toggling-driver-docs="togglingDriverDocs"
           @approve="approveDriver" 
           @toggle-block="toggleBlockDriver" 
           @filter="fetchDrivers" 
+          @toggle-driver-docs="toggleDriverDocs"
         />
 
         <RidesManager 
@@ -82,6 +85,8 @@ const ridesList = ref([]);
 const pricingList = ref([]);
 const couponsList = ref([]);
 const financialData = ref({ total_drivers_balance: 'R$ 0,00', transactions: [] });
+const requireDriverDocsApproval = ref(false);
+const togglingDriverDocs = ref(false);
 
 const tabTitles = {
   dashboard: 'Dashboard Geral',
@@ -102,7 +107,7 @@ const changeTab = (tabId) => {
 const refreshCurrentTab = () => {
   const actions = {
     dashboard: fetchStats,
-    drivers: () => fetchDrivers(),
+    drivers: () => { fetchDrivers(); fetchSettings(); },
     rides: () => fetchRides(),
     pricing: fetchPricing,
     coupons: fetchCoupons,
@@ -137,6 +142,36 @@ const toggleBlockDriver = async (id) => {
   const res = await axios.post(`/admin/api/drivers/${id}/toggle-block`);
   showToast(res.data.message);
   fetchDrivers();
+};
+
+const fetchSettings = async () => {
+  try {
+    const res = await axios.get('/admin/api/settings');
+    if (res.data?.success) {
+      requireDriverDocsApproval.value = Boolean(res.data.require_driver_docs_approval);
+    }
+  } catch (e) {
+    // ignore transient polling error
+  }
+};
+
+const toggleDriverDocs = async () => {
+  if (togglingDriverDocs.value) return;
+  togglingDriverDocs.value = true;
+  try {
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const res = await axios.post('/admin/api/settings/toggle-driver-docs', {}, {
+      headers: csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {},
+    });
+    if (res.data?.success) {
+      requireDriverDocsApproval.value = Boolean(res.data.require_driver_docs_approval);
+      showToast(res.data.message);
+    }
+  } catch (e) {
+    showToast('Erro ao alterar política de cadastro de motoristas.');
+  } finally {
+    togglingDriverDocs.value = false;
+  }
 };
 
 const fetchRides = async (filter = {}) => {
@@ -228,6 +263,7 @@ const fetchFinancial = async () => {
 
 onMounted(() => {
   fetchStats();
+  fetchSettings();
   // Polling reativo em tempo real a cada 3 segundos
   setInterval(() => {
     refreshCurrentTab();

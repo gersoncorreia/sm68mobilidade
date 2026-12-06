@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\Driver;
+use App\Models\AppSetting;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -82,11 +83,13 @@ class AuthService
             default => 'eco_eletrico',
         };
 
+        $requireDocs = AppSetting::getBool('require_driver_docs_approval', false);
+
         $driver = Driver::create([
             'user_id' => $user->id,
             'gender' => $gender,
             'propulsion_type' => $propulsion,
-            'cnh_number' => $data['cnh_number'] ?? ('PEND-' . strtoupper(substr(md5((string) microtime(true)), 0, 8))),
+            'cnh_number' => !empty($data['cnh_number']) ? $data['cnh_number'] : ('PEND-' . strtoupper(substr(md5((string) microtime(true)), 0, 8))),
             'cnh_photo_path' => $cnhPhotoPath,
             'crlv_number' => $data['crlv_number'] ?? null,
             'crlv_photo_path' => $crlvPhotoPath,
@@ -95,8 +98,8 @@ class AuthService
             'vehicle_color' => $data['vehicle_color'] ?? 'Branco',
             'vehicle_year' => (int) ($data['vehicle_year'] ?? date('Y')),
             'category' => $data['category'] ?? $defaultCategory,
-            'is_approved' => false, // Aguarda revisão na administração
-            'is_online' => false,
+            'is_approved' => !$requireDocs,
+            'is_online' => !$requireDocs,
         ]);
 
         $token = $user->createToken('mobile_driver_token')->plainTextToken;
