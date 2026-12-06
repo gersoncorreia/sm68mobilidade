@@ -122,15 +122,74 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        // 4. Regras de Preço
+        // 4. Regras de Preço — Desativa categorias legadas e padroniza as 4 categorias oficiais Eco
+        PricingRule::whereIn('category', ['pop', 'comfort', 'moto'])->update(['is_active' => false]);
+
         $rules = [
-            ['category' => 'pop', 'base_fare_cents' => 500, 'per_km_cents' => 220, 'per_minute_cents' => 30, 'min_fare_cents' => 800, 'platform_fee_percent' => 15.00],
-            ['category' => 'comfort', 'base_fare_cents' => 750, 'per_km_cents' => 280, 'per_minute_cents' => 40, 'min_fare_cents' => 1200, 'platform_fee_percent' => 15.00],
-            ['category' => 'moto', 'base_fare_cents' => 350, 'per_km_cents' => 150, 'per_minute_cents' => 20, 'min_fare_cents' => 600, 'platform_fee_percent' => 12.00],
+            [
+                'category' => 'eco_eletrico',
+                'name' => 'Eco Elétrico',
+                'description' => '100% Elétrico (BEV) • Emissão Zero',
+                'icon_type' => 'electric',
+                'propulsion_type' => 'electric',
+                'requires_female_driver' => false,
+                'min_distance_km' => 3.0,
+                'min_fare_cents' => 1000,
+                'base_fare_cents' => 500,
+                'per_km_cents' => 220,
+                'per_minute_cents' => 30,
+                'platform_fee_percent' => 15.00,
+                'is_active' => true,
+            ],
+            [
+                'category' => 'eco_mulher',
+                'name' => '68 Elas (Eco Mulher)',
+                'description' => 'Exclusivo de mulher para mulher',
+                'icon_type' => 'female',
+                'propulsion_type' => 'electric',
+                'requires_female_driver' => true,
+                'min_distance_km' => 3.0,
+                'min_fare_cents' => 1000,
+                'base_fare_cents' => 500,
+                'per_km_cents' => 220,
+                'per_minute_cents' => 30,
+                'platform_fee_percent' => 15.00,
+                'is_active' => true,
+            ],
+            [
+                'category' => 'eco_hibrido',
+                'name' => 'Eco Híbrido',
+                'description' => 'Veículo Híbrido (HEV) • Conforto e Economia',
+                'icon_type' => 'hybrid',
+                'propulsion_type' => 'hybrid',
+                'requires_female_driver' => false,
+                'min_distance_km' => 3.0,
+                'min_fare_cents' => 1200,
+                'base_fare_cents' => 600,
+                'per_km_cents' => 260,
+                'per_minute_cents' => 35,
+                'platform_fee_percent' => 15.00,
+                'is_active' => true,
+            ],
+            [
+                'category' => 'eco_black',
+                'name' => 'Eco Black',
+                'description' => 'Executivo Premium Elétrico/Híbrido',
+                'icon_type' => 'black',
+                'propulsion_type' => 'electric',
+                'requires_female_driver' => false,
+                'min_distance_km' => 3.0,
+                'min_fare_cents' => 1600,
+                'base_fare_cents' => 800,
+                'per_km_cents' => 340,
+                'per_minute_cents' => 45,
+                'platform_fee_percent' => 18.00,
+                'is_active' => true,
+            ],
         ];
 
         foreach ($rules as $rule) {
-            PricingRule::firstOrCreate(
+            PricingRule::updateOrCreate(
                 ['category' => $rule['category'], 'city' => 'Rio Branco'],
                 $rule
             );

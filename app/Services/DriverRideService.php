@@ -86,9 +86,13 @@ class DriverRideService
     {
         $ride = Ride::where('id', $rideId)->where('driver_id', $driver->id)->firstOrFail();
 
+        $paymentStatus = ($ride->payment_method === 'pix' && $ride->payment_status !== 'paid')
+            ? 'pending'
+            : 'paid';
+
         $ride->update([
             'status' => 'completed',
-            'payment_status' => 'paid',
+            'payment_status' => $paymentStatus,
             'completed_at' => now(),
         ]);
 

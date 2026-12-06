@@ -25,6 +25,21 @@ class PassengerController extends Controller
             'destination_lat' => 'required|numeric',
             'destination_lng' => 'required|numeric',
             'coupon_code' => 'nullable|string',
+            'distance_km' => 'nullable|numeric|min:0.1',
+            'duration_minutes' => 'nullable|numeric|min:1',
+        ], [
+            'origin_lat.required' => 'Localização de partida não identificada.',
+            'origin_lat.numeric' => 'Latitude de partida inválida.',
+            'origin_lng.required' => 'Localização de partida não identificada.',
+            'origin_lng.numeric' => 'Longitude de partida inválida.',
+            'destination_lat.required' => 'Localização de destino não identificada.',
+            'destination_lat.numeric' => 'Latitude de destino inválida.',
+            'destination_lng.required' => 'Localização de destino não identificada.',
+            'destination_lng.numeric' => 'Longitude de destino inválida.',
+            'distance_km.numeric' => 'A distância informada deve ser numérica.',
+            'distance_km.min' => 'A distância mínima da rota deve ser de 0,1 km.',
+            'duration_minutes.numeric' => 'A duração informada deve ser numérica.',
+            'duration_minutes.min' => 'A duração mínima estimada deve ser de 1 minuto.',
         ]);
 
         $estimate = $this->passengerRideService->estimateFare(
@@ -32,7 +47,9 @@ class PassengerController extends Controller
             (float) $request->origin_lng,
             (float) $request->destination_lat,
             (float) $request->destination_lng,
-            $request->coupon_code
+            $request->coupon_code,
+            $request->filled('distance_km') ? (float) $request->distance_km : null,
+            $request->filled('duration_minutes') ? (float) $request->duration_minutes : null
         );
 
         return response()->json([
@@ -52,6 +69,21 @@ class PassengerController extends Controller
             'destination_lat' => 'required|numeric',
             'destination_lng' => 'required|numeric',
             'payment_method' => 'required|in:pix,credit_card,cash,pos_machine,wallet',
+        ], [
+            'category.required' => 'Selecione uma categoria de viagem.',
+            'category.in' => 'Categoria de viagem inválida.',
+            'origin_address.required' => 'Informe o endereço de partida.',
+            'origin_lat.required' => 'Localização de partida não identificada.',
+            'origin_lat.numeric' => 'Latitude de partida inválida.',
+            'origin_lng.required' => 'Localização de partida não identificada.',
+            'origin_lng.numeric' => 'Longitude de partida inválida.',
+            'destination_address.required' => 'Informe o endereço de destino.',
+            'destination_lat.required' => 'Localização de destino não identificada.',
+            'destination_lat.numeric' => 'Latitude de destino inválida.',
+            'destination_lng.required' => 'Localização de destino não identificada.',
+            'destination_lng.numeric' => 'Longitude de destino inválida.',
+            'payment_method.required' => 'Selecione a forma de pagamento.',
+            'payment_method.in' => 'Forma de pagamento inválida.',
         ]);
 
         // Em ambiente de teste/simulação, se não houver token Bearer ativo, associa ao passageiro de testes

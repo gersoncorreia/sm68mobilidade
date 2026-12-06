@@ -121,12 +121,30 @@ Route::post('/api/landing/estimate', function (\Illuminate\Http\Request $request
 
 // Endpoint público para pré-cadastro de motorista parceiro pela Landing Page
 Route::post('/api/landing/driver-register', function (\Illuminate\Http\Request $request) {
+    $request->merge([
+        'name' => trim((string) $request->input('name', '')),
+        'phone' => trim((string) $request->input('phone', '')),
+        'vehicle_model' => trim((string) $request->input('vehicle_model', '')),
+    ]);
+
     $validated = $request->validate([
-        'name' => 'required|string|max:120',
+        'name' => 'required|string|min:3|max:120',
         'phone' => 'required|string|max:30',
         'gender' => 'required|in:male,female',
         'vehicle_model' => 'required|string|max:80',
         'propulsion_type' => 'required|in:electric,hybrid,combustion',
+    ], [
+        'name.required' => 'Informe seu nome completo.',
+        'name.min' => 'O nome deve ter pelo menos 3 caracteres.',
+        'name.max' => 'O nome pode ter no máximo 120 caracteres.',
+        'phone.required' => 'Informe seu telefone/WhatsApp.',
+        'phone.max' => 'O telefone pode ter no máximo 30 caracteres.',
+        'gender.required' => 'Selecione seu gênero.',
+        'gender.in' => 'Gênero inválido.',
+        'vehicle_model.required' => 'Informe o modelo do veículo.',
+        'vehicle_model.max' => 'O modelo do veículo pode ter no máximo 80 caracteres.',
+        'propulsion_type.required' => 'Selecione o tipo de propulsão do veículo.',
+        'propulsion_type.in' => 'Tipo de propulsão inválido.',
     ]);
 
     $slug = \Illuminate\Support\Str::slug($validated['name']);
