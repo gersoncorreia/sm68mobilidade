@@ -16,11 +16,19 @@ class CommercialAd extends Model
         'cta_label',
         'cta_url',
         'badge_text',
+        'badge_label',
+        'target_url',
+        'audience',
+        'accent_color_hex',
         'image_url',
+        'impressions_count',
+        'clicks_count',
         'is_active',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'impressions_count' => 'integer',
+        'clicks_count' => 'integer',
     ];
 }

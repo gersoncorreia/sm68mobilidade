@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\PassengerController;
 use App\Http\Controllers\Api\V1\DriverController;
 use App\Http\Controllers\Api\V1\PaymentController;
+use App\Http\Controllers\Api\V1\AdController;
 
 Route::prefix('v1')->group(function () {
     // 1. Autenticação e Consulta Pública
@@ -21,6 +22,10 @@ Route::prefix('v1')->group(function () {
     Route::post('/rides/{id}/rate', [PassengerController::class, 'rateRide']);
     Route::get('/rides/{id}/messages', [PassengerController::class, 'getRideMessages']);
     Route::post('/rides/{id}/messages', [PassengerController::class, 'sendRideMessage']);
+
+    // Campanhas Institucionais e Parceiros Locais (Ads)
+    Route::get('/ads', [AdController::class, 'index']);
+    Route::post('/ads/{id}/track', [AdController::class, 'track'])->whereNumber('id');
 
     // Pagamentos PIX (Asaas Sandbox / Produção)
     Route::post('/rides/{id}/pay-pix', [PaymentController::class, 'payPix']);
